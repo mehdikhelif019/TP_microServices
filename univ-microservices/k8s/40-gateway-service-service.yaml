@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-service          # nom DNS interne : http://gateway-service:9000
+  labels:
+    app: gateway-service
+    app.kubernetes.io/part-of: ecommerce
+spec:
+  type: ClusterIP
+  selector:
+    app: gateway-service
+  ports:
+    - port: 9000
+      targetPort: 9000

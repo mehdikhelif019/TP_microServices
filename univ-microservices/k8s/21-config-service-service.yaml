@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: config-service          # nom DNS interne : http://config-service:8888
+  labels:
+    app: config-service
+    app.kubernetes.io/part-of: ecommerce
+spec:
+  type: ClusterIP
+  selector:
+    app: config-service
+  ports:
+    - port: 8888
+      targetPort: 8888

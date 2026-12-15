@@ -1,0 +1,237 @@
+
+services:
+
+  # =========================
+  # DATABASES
+  # =========================
+
+  catalogue-db:
+    image: postgres:16-alpine
+    container_name: catalogue-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: catalogue_db
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      - catalogue-data:/var/lib/postgresql/data
+    networks:
+      - ecommerce-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d catalogue_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  commande-db:
+    image: postgres:16-alpine
+    container_name: commande-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: commande_db
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "5434:5432"
+    volumes:
+      - commande-data:/var/lib/postgresql/data
+    networks:
+      - ecommerce-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d commande_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  paiement-db:
+    image: postgres:16-alpine
+    container_name: paiement-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: paiement_db
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "5435:5432"
+    volumes:
+      - paiement-data:/var/lib/postgresql/data
+    networks:
+      - ecommerce-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d paiement_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # =========================
+  # DISCOVERY SERVICE
+  # =========================
+
+  discovery-service:
+    build:
+      context: .
+      dockerfile: discovery-service/Dockerfile
+    image: discovery-service:1.0
+    container_name: discovery-service
+    restart: unless-stopped
+    ports:
+      - "8761:8761"
+    networks:
+      - ecommerce-network
+
+  # =========================
+  # CONFIG SERVICE
+  # =========================
+
+  config-service:
+    build:
+      context: .
+      dockerfile: config-service/Dockerfile
+    image: config-service:1.0
+    container_name: config-service
+    restart: unless-stopped
+    ports:
+      - "8888:8888"
+    environment:
+      SPRING_PROFILES_ACTIVE: native
+      SPRING_CLOUD_CONFIG_SERVER_NATIVE_SEARCH_LOCATIONS: file:/app/configurations/
+    volumes:
+      - ./configurations:/app/configurations:ro
+    networks:
+      - ecommerce-network
+    depends_on:
+      discovery-service:
+        condition: service_started
+
+  # =========================
+  # CATALOGUE SERVICE
+  # =========================
+
+  catalogue-service:
+    build:
+      context: .
+      dockerfile: catalogue-service/Dockerfile
+    image: catalogue-service:1.0
+    container_name: catalogue-service
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+    networks:
+      - ecommerce-network
+    depends_on:
+      catalogue-db:
+        condition: service_healthy
+      discovery-service:
+        condition: service_started
+      config-service:
+        condition: service_started
+
+  # =========================
+  # COMMANDE SERVICE
+  # =========================
+
+  commande-service:
+    build:
+      context: .
+      dockerfile: commande-service/Dockerfile
+    image: commande-service:1.0
+    container_name: commande-service
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+    networks:
+      - ecommerce-network
+    depends_on:
+      commande-db:
+        condition: service_healthy
+      discovery-service:
+        condition: service_started
+      config-service:
+        condition: service_started
+      catalogue-service:
+        condition: service_started
+
+  # =========================
+  # PAIEMENT SERVICE
+  # =========================
+
+  paiement-service:
+    build:
+      context: .
+      dockerfile: paiement-service/Dockerfile
+    image: paiement-service:1.0
+    container_name: paiement-service
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+    networks:
+      - ecommerce-network
+    depends_on:
+      paiement-db:
+        condition: service_healthy
+      discovery-service:
+        condition: service_started
+      config-service:
+        condition: service_started
+      commande-service:
+        condition: service_started
+
+  # =========================
+  # GATEWAY SERVICE
+  # =========================
+
+  gateway-service:
+    build:
+      context: .
+      dockerfile: gateway-service/Dockerfile
+    image: gateway-service:1.0
+    container_name: gateway-service
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    networks:
+      - ecommerce-network
+    depends_on:
+      discovery-service:
+        condition: service_started
+      config-service:
+        condition: service_started
+      catalogue-service:
+        condition: service_started
+      commande-service:
+        condition: service_started
+      paiement-service:
+        condition: service_started
+
+# =========================
+# VOLUMES
+# =========================
+
+volumes:
+  catalogue-data:
+  commande-data:
+  paiement-data:
+
+# =========================
+# NETWORK
+# =========================
+
+networks:
+  ecommerce-network:
+    driver: bridge

@@ -1,0 +1,14 @@
+# Test TEMPORAIRE (Phase 10) : kubectl apply -f k8s/optional/gateway-nodeport.yaml
+# puis : minikube service gateway-nodeport --url
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-nodeport
+spec:
+  type: NodePort
+  selector:
+    app: gateway-service
+  ports:
+    - port: 9000
+      targetPort: 9000
+      nodePort: 30900

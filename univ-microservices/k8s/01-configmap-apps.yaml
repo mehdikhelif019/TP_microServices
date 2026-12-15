@@ -1,0 +1,20 @@
+# ConfigMap : parametres NON sensibles injectes en variables d'environnement
+# dans catalogue / commande / paiement / gateway.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: apps-config
+  labels:
+    app.kubernetes.io/part-of: ecommerce
+data:
+  # profil "docker" : les URL JDBC pointent vers catalogue-db / commande-db / paiement-db,
+  # qui sont aussi les noms DNS des Services Kubernetes de ce dossier.
+  SPRING_PROFILES_ACTIVE: "docker"
+  SPRING_CONFIG_IMPORT: "optional:configserver:http://config-service:8888"
+  EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: "http://discovery-service:8761/eureka/"
+  # Les Pods ne sont pas resolvables par leur hostname : Eureka doit publier l'IP du Pod.
+  EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+  MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info"
+  MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65 -XX:+UseSerialGC"
+  DB_USER: "ecommerce_user"

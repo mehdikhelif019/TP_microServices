@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: config-service
+  labels:
+    app: config-service
+    app.kubernetes.io/part-of: ecommerce
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: config-service          # doit correspondre aux labels du template ci-dessous
+  template:
+    metadata:
+      labels:
+        app: config-service
+    spec:
+      containers:
+        - name: config-service
+          image: config-service:1.0
+          imagePullPolicy: IfNotPresent   # image chargee via "minikube image load"
+          ports:
+            - containerPort: 8888
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:MaxRAMPercentage=65 -XX:+UseSerialGC"
+            - name: SPRING_PROFILES_ACTIVE
+              value: "native"       # NE PAS utiliser le profil "docker" ici
+            - name: SPRING_CLOUD_CONFIG_SERVER_NATIVE_SEARCH_LOCATIONS
+              value: "file:/config-repo/"
+            - name: EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE
+              value: "http://discovery-service:8761/eureka/"
+            - name: EUREKA_INSTANCE_PREFER_IP_ADDRESS
+              value: "true"
+            - name: MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE
+              value: "health,info"
+            - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED
+              value: "true"
+          volumeMounts:
+            - name: config-repo
+              mountPath: /config-repo
+              readOnly: true
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8888 }
+            periodSeconds: 5
+            failureThreshold: 60        # jusqu'a 5 min de demarrage (JVM + Spring Cloud)
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8888 }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8888 }
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 300Mi }
+            limits: { memory: 640Mi }
+      volumes:
+        - name: config-repo
+          configMap:
+            name: config-repo

@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalogue-service
+  labels:
+    app: catalogue-service
+    app.kubernetes.io/part-of: ecommerce
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: catalogue-service          # doit correspondre aux labels du template ci-dessous
+  template:
+    metadata:
+      labels:
+        app: catalogue-service
+    spec:
+      initContainers:
+        - name: wait-for-db      # attend que PostgreSQL accepte reellement les connexions
+          image: busybox:1.36
+          command: ["sh", "-c", "until nc -z catalogue-db 5432; do echo waiting for catalogue-db; sleep 2; done"]
+      containers:
+        - name: catalogue-service
+          image: catalogue-service:1.0
+          imagePullPolicy: IfNotPresent   # image chargee via "minikube image load"
+          ports:
+            - containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: apps-config
+            - secretRef:
+                name: db-credentials
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8081 }
+            periodSeconds: 5
+            failureThreshold: 60        # jusqu'a 5 min de demarrage (JVM + Spring Cloud)
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8081 }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8081 }
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 300Mi }
+            limits: { memory: 640Mi }

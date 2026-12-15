@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: paiement-db            # nom DNS utilise dans l'URL JDBC : jdbc:postgresql://paiement-db:5432/paiement_db
+  labels:
+    app: paiement-db
+    app.kubernetes.io/part-of: ecommerce
+spec:
+  type: ClusterIP
+  selector:
+    app: paiement-db
+  ports:
+    - port: 5432
+      targetPort: 5432

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: paiement-db-pvc
+  labels:
+    app: paiement-db
+    app.kubernetes.io/part-of: ecommerce
+    data: persistent
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi

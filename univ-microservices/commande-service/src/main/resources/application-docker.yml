@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://commande-db:5432/commande_db
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
