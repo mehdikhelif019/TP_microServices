@@ -29,7 +29,7 @@ public class ProduitService {
     }
 
     public List<ProduitResponseDTO> getAllProduits() {
-        log.info("Fetching all produits");
+        log.info("[VERSION 1.1] Fetching all produits");
         return produitRepository.findAll().stream()
                 .map(produitMapper::toDTO)
                 .collect(Collectors.toList());

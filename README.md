@@ -1,7 +1,7 @@
 # Migration d'une application e-commerce vers des microservices — Docker, Docker Compose et Kubernetes (Minikube)
 
 **Module :** Techniques de conteneurisation et microservices — TD n°1 et TD n°2
-**Étudiant :** _Mehdi KHELIF_ — _Master SSIO (Apprentis)_
+**Étudiant :** _NOM Prénom_ — _Master …_
 **Projet de départ :** <https://github.com/slamalotfi/univ>
 **Date de rendu :** 14/12/2026
 
@@ -26,18 +26,18 @@
 ├── README.md                      ← ce compte rendu
 ├── docs/screenshots/              ← captures d'écran référencées dans ce rapport
 ├── univ/                          ← projet de départ (monolithe : 1 pom.xml, 6 lanceurs)
-└── univ-microservices/            ← architecture cible
-    ├── pom.xml                    ← POM parent commun (6 modules)
+└── univ-microservices/            ← architecture cible (6 projets Maven AUTONOMES, sans POM parent commun)
     ├── discovery-service/         ← Eureka Server            (8761)
     ├── config-service/            ← Spring Cloud Config      (8888)
     ├── catalogue-service/         ← API produits             (8081)
     ├── commande-service/          ← API commandes            (8082)
     ├── paiement-service/          ← API paiements            (8083)
     ├── gateway-service/           ← Spring Cloud Gateway     (9000)
-    │   └── (chacun : pom.xml, Dockerfile, src/main/java, src/main/resources)
+    │   └── (chacun : pom.xml autonome, mvnw, Dockerfile, src/)
     ├── configurations/            ← dépôt de configuration du Config Server (backend native)
     ├── docker-compose.yaml        ← TD1 : orchestration locale
     ├── .env                       ← identifiants PostgreSQL de DÉVELOPPEMENT (TD1)
+    ├── build-all.ps1              ← construit les 6 images (une par dossier)
     ├── k8s/                       ← TD2 : manifests Kubernetes
     └── tests/                     ← corps JSON utilisés pour tester les API
 ```
@@ -49,16 +49,16 @@
 | Outil | Version / remarque |
 |---|---|
 | Système | Windows 11 (TD2 final) — la première réalisation a été faite sous Linux (machine de la fac) |
-| JDK | 27 (Temurin) — `java.version=27` dans le POM parent |
+| JDK | 27 (Temurin) — `java.version=27` dans le `pom.xml` de chaque service |
 | Spring Boot / Spring Cloud | 4.1.2 / 2025.1.2 |
 | Maven | Maven Wrapper (`mvnw`) fourni |
 | Docker Desktop | _version_ |
 | Minikube / kubectl | _version_ |
 
-**Dépôt GitHub :** https://github.com/mehdikhelif019/TP_microServices
-**Espace Docker Hub :** https://hub.docker.com/repositories/mehdi019
-
 ```powershell
+java -version
+mvn -version
+git --version
 docker --version
 minikube version
 kubectl version --client
@@ -78,8 +78,6 @@ cd univ
 ```
 
 Éléments identifiés dans le projet initial : le `pom.xml` unique, les six classes de démarrage Spring Boot (`com.ecommerce.launchers.*Application`) et les six profils de configuration (`application-eureka.properties`, `application-config.properties`, `application-gateway.properties`, `application-catalogue.properties`, `application-commande.properties`, `application-paiement.properties`).
-
-
 
 ## 3.2 Analyse de l'architecture initiale (§7)
 
@@ -172,16 +170,58 @@ Le code métier n'a **pas été réécrit** : les classes du monolithe (`com.eco
 | `discovery-service` | `com.ecommerce.eureka` | `@EnableEurekaServer` |
 | `config-service` | `com.ecommerce.config` | `@EnableConfigServer` (backend `native`) |
 
-Chaque service a **son propre `pom.xml`** (hérité du POM parent `ecommerce-parent`), sa classe principale et ses ressources. API REST versionnées (`/api/v1/...`), DTO + mappers, gestion globale des erreurs (`@RestControllerAdvice`), logging SLF4J.
+Chaque service est un **projet Maven autonome** : son propre `pom.xml` **sans POM parent interne au projet** (voir §3.3 bis), son propre Maven Wrapper, sa classe principale, ses ressources et son `Dockerfile`. API REST versionnées (`/api/v1/...`), DTO + mappers, gestion globale des erreurs (`@RestControllerAdvice`), logging SLF4J.
 
 ```powershell
 cd univ-microservices
-.\mvnw.cmd clean package -DskipTests
+foreach ($s in "discovery","config","catalogue","commande","paiement","gateway") {
+    cd "$s-service"; .\mvnw.cmd clean package -DskipTests; cd ..
+}
 ```
 
-![Compilation Maven : reactor des 6 modules en BUILD SUCCESS](docs/screenshots/t1-04-mvn-clean-package.png)
+![Compilation Maven : BUILD SUCCESS pour chaque service](docs/screenshots/t1-04-mvn-clean-package.png)
+
+![Compilation Maven : BUILD SUCCESS pour chaque service](docs/screenshots/t1-04-mvn-clean-package2.png)
 
 ![Arborescence microservices dans l'IDE](docs/screenshots/t1-05-arborescence-microservices.png)
+
+## 3.3 bis Choix de l'organisation Maven : POM autonomes
+
+Trois organisations Maven sont possibles pour les six composants :
+
+| Critère | 1. Projet unique | 2. Multi-modules (POM parent) | 3. **POM autonomes** (choix retenu) |
+|---|---|---|---|
+| POM du projet | 1 seul | 1 parent + 6 enfants | 6 POM de service |
+| Versions des dépendances | Communes aux six composants | Héritées (surcharges possibles) | Choisies par chaque service |
+| Artefacts Java | 1 JAR commun | 6 JAR | 6 JAR |
+| Compilation ciblée | Aucun module séparé | Par module (`-pl … -am`, dépend du parent) | Par projet, sans rien d'autre |
+| Déploiement de Catalogue | Pas de JAR dédié | Image dédiée, mais build lié au parent | Image dédiée, **contexte de build = son dossier** |
+| Données métier | Base partagée | Une base par service | Une base par service |
+
+Une première version du TD1 utilisait un **POM parent commun** (`ecommerce-parent`) : c'était une architecture **multi-modules** (build depuis la racine avec `-pl <service> -am`). Elle a été remplacée par l'organisation 3 :
+
+* **aucun POM parent interne** : chaque `pom.xml` déclare uniquement le parent *externe* `spring-boot-starter-parent` et importe lui-même le BOM `spring-cloud-dependencies` dans `<dependencyManagement>` ; Spring Boot, Spring Cloud et Java sont donc choisis **par service** ;
+* **un Maven Wrapper par service** (`mvnw`, `.mvn/`) : on construit un service sans rien d'autre dans le dépôt ;
+* **un `Dockerfile` par service dont le contexte de build est le dossier du service** (`docker build -t catalogue-service:1.0 ./catalogue-service`), sans `COPY` du dépôt entier ni `-pl -am` ;
+* un seul dépôt Git contient les six dossiers pour faciliter la correction ; chaque dossier pourrait être extrait dans son propre dépôt sans modification.
+
+### Test d'autonomie de déploiement : faire évoluer Catalogue
+
+Objectif : modifier `catalogue-service` (contrat d'API inchangé), construire et redéployer **uniquement** son image pendant que Commande et Paiement continuent de fonctionner.
+
+```powershell
+# 1. modifier catalogue-service (ex. ajouter une ligne de log ou un champ non utilisé par les autres), puis :
+docker build -t catalogue-service:1.1 ./catalogue-service
+# 2. (Compose) changer image: catalogue-service:1.1 dans docker-compose.yaml, puis ne redéployer QUE ce service :
+docker compose up -d --no-deps catalogue-service
+docker compose ps                                  # commande-service et paiement-service : uptime inchangé
+# 3. vérifier que la prise de commande fonctionne toujours
+curl.exe -X POST http://localhost:9000/api/v1/commandes -H "Content-Type: application/json" -d "@tests/commande.json"
+```
+
+Équivalent Kubernetes : `minikube image load catalogue-service:1.1` puis `kubectl set image deployment/catalogue-service catalogue-service=catalogue-service:1.1` et `kubectl rollout status deployment/catalogue-service` ; les autres Pods ne sont pas recréés.
+
+![Redéploiement du seul catalogue-service : uptimes des autres conteneurs inchangés et commande créée](docs/screenshots/t1-23-test-autonomie-catalogue.png)
 
 ## 3.4 Communication et configuration (§9)
 
@@ -209,8 +249,8 @@ Dans le monolithe, les trois services partageaient la base `ecommerce`. Après m
 
 ```powershell
 docker --version
-docker run hello-world
 docker info
+docker run hello-world
 ```
 
 ![docker --version, docker info et hello-world](docs/screenshots/t1-06-docker-installation.png)
@@ -219,38 +259,39 @@ docker info
 
 ## 3.7 Dockerfiles (§12)
 
-Chaque service a un `Dockerfile` **multi-étapes** :
+Chaque service a un `Dockerfile` **multi-étapes** dans son propre dossier :
 
 ```dockerfile
-# Étape 1 : compilation
+# Étape 1 : compilation (Maven Wrapper propre au service)
 FROM eclipse-temurin:27-jdk AS build
 WORKDIR /app
-COPY . .
-RUN --mount=type=cache,target=/root/.m2 chmod +x mvnw && \
-    ./mvnw clean package -pl catalogue-service -am -DskipTests
+COPY .mvn .mvn
+COPY mvnw pom.xml ./
+COPY src src
+RUN --mount=type=cache,target=/root/.m2 chmod +x mvnw && ./mvnw clean package -DskipTests
 
 # Étape 2 : exécution (JRE seul, image plus légère)
 FROM eclipse-temurin:27-jre
 WORKDIR /app
-COPY --from=build /app/catalogue-service/target/*.jar app.jar
+COPY --from=build /app/target/*.jar app.jar
 EXPOSE 8081
 ENTRYPOINT ["java", "-jar", "app.jar"]
 ```
 
-* Le contexte de build est la **racine** `univ-microservices/` (le `pom.xml` parent est nécessaire) : `-pl <service> -am` compile uniquement le service demandé et son parent.
+* Le **contexte de build est le dossier du service** : l'image se construit sans le reste du dépôt (pas de POM parent à copier).
 * **Pourquoi une image par service ?** Chaque service a son cycle de vie, son port, sa charge et ses dépendances. Une image par service permet de le reconstruire, versionner, déployer, mettre à l'échelle et redémarrer **sans toucher aux autres**.
 
 ## 3.8 Construction des images (§13)
 
-Depuis `univ-microservices/` :
+Depuis le dossier de chaque microservice (ou avec le script `build-all.ps1`) :
 
 ```powershell
-docker build -f discovery-service/Dockerfile -t discovery-service:1.0 .
-docker build -f config-service/Dockerfile    -t config-service:1.0 .
-docker build -f catalogue-service/Dockerfile -t catalogue-service:1.0 .
-docker build -f commande-service/Dockerfile  -t commande-service:1.0 .
-docker build -f paiement-service/Dockerfile  -t paiement-service:1.0 .
-docker build -f gateway-service/Dockerfile   -t gateway-service:1.0 .
+cd discovery-service; docker build -t discovery-service:1.0 .; cd ..
+cd config-service;    docker build -t config-service:1.0 .;    cd ..
+cd catalogue-service; docker build -t catalogue-service:1.0 .; cd ..
+cd commande-service;  docker build -t commande-service:1.0 .;  cd ..
+cd paiement-service;  docker build -t paiement-service:1.0 .;  cd ..
+cd gateway-service;   docker build -t gateway-service:1.0 .;   cd ..
 docker images
 ```
 
@@ -305,7 +346,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-`docker-compose.yaml` déclare : 3 bases PostgreSQL, `discovery-service`, `config-service`, `catalogue-service`, `commande-service`, `paiement-service`, `gateway-service`, un réseau `ecommerce-network` (DNS interne : `discovery-service:8761`, `config-service:8888`, `catalogue-db:5432`…), `depends_on` (avec `condition: service_healthy` pour les bases) et le profil Spring `docker`. Les identifiants viennent du fichier `.env` (`DB_USER`, `DB_PASSWORD`).
+`docker-compose.yaml` (chaque service a pour contexte de build son propre dossier) déclare : 3 bases PostgreSQL, `discovery-service`, `config-service`, `catalogue-service`, `commande-service`, `paiement-service`, `gateway-service`, un réseau `ecommerce-network` (DNS interne : `discovery-service:8761`, `config-service:8888`, `catalogue-db:5432`…), `depends_on` (avec `condition: service_healthy` pour les bases) et le profil Spring `docker`. Les identifiants viennent du fichier `.env` (`DB_USER`, `DB_PASSWORD`).
 
 ![docker compose version, up et ps](docs/screenshots/t1-12-compose-up-ps.png)
 
@@ -374,8 +415,6 @@ docker compose down
 
 ![docker compose down — volumes conservés (docker volume ls)](docs/screenshots/t1-21-compose-down.png)
 
----
-
 ## 3.14 Publication des images sur Docker Hub
 
 Les six images sont publiées sur Docker Hub afin de pouvoir être récupérées et exécutées sans reconstruire le projet.
@@ -406,6 +445,9 @@ Récupération d'une image : `docker pull mehdi019/catalogue-service:1.0`
 ![Espace Docker Hub : six images publiées](docs/screenshots/t1-22-dockerhub.png)
 
 > Les manifests Kubernetes et le `docker-compose.yaml` utilisent les images locales `<service>:1.0`. Pour utiliser les images Docker Hub à la place, remplacer `image: <service>:1.0` par `image: mehdi019/<service>:1.0`.
+
+
+---
 
 # 4. TD n°2 — Déploiement Kubernetes avec Minikube
 
@@ -493,7 +535,7 @@ Le nœud Minikube est un conteneur avec **son propre moteur Docker/containerd** 
 
 ```powershell
 cd univ-microservices
-docker compose build            # (ou les six docker build du §3.8) -> images <service>:1.0
+docker compose build            # (ou .\build-all.ps1 / les six docker build du §3.8) -> images <service>:1.0
 minikube image load discovery-service:1.0
 minikube image load config-service:1.0
 minikube image load catalogue-service:1.0
@@ -734,6 +776,7 @@ L'application e-commerce « univ » est répartie en **six microservices autonom
 | Service qui cherche Eureka/Config/PostgreSQL sur `localhost` dans un conteneur | `localhost` = le conteneur lui-même | Noms DNS (`discovery-service`, `catalogue-db`…) via un profil `docker` et des variables d'environnement |
 | Config Server « Git URI » introuvable | Backend par défaut = Git | Profil `native` + `search-locations` vers `configurations/` (volume Compose / ConfigMap Kubernetes) |
 | Le Config Server perd son profil `native` dans Kubernetes | `SPRING_PROFILES_ACTIVE=docker` écrase `spring.profiles.active=native` | Variables dédiées pour `config-service` (profil `native`) |
+| Architecture « multi-modules » au lieu de microservices autonomes (remarque de l'enseignant) | POM parent `ecommerce-parent` commun + build depuis la racine (`-pl … -am`) | 6 POM autonomes sans parent interne, un `mvnw` et un contexte Docker par service (§3.3 bis) |
 | `exec ./mvnw: no such file` / `bad interpreter` au build Docker sous Windows | `mvnw` converti en CRLF par Git | `.gitattributes` : `mvnw text eol=lf` |
 | `ImagePullBackOff` / `ErrImagePull` dans Minikube | Les images sont dans Docker de l'hôte, pas dans Minikube | `minikube image load <image>:1.0` + `imagePullPolicy: IfNotPresent` |
 | Services Eureka injoignables entre Pods (hostname non résolvable) | Eureka publie le hostname du Pod | `EUREKA_INSTANCE_PREFER_IP_ADDRESS=true` |

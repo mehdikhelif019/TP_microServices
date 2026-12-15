@@ -71,8 +71,7 @@ services:
 
   discovery-service:
     build:
-      context: .
-      dockerfile: discovery-service/Dockerfile
+      context: ./discovery-service
     image: discovery-service:1.0
     container_name: discovery-service
     restart: unless-stopped
@@ -87,8 +86,7 @@ services:
 
   config-service:
     build:
-      context: .
-      dockerfile: config-service/Dockerfile
+      context: ./config-service
     image: config-service:1.0
     container_name: config-service
     restart: unless-stopped
@@ -111,9 +109,8 @@ services:
 
   catalogue-service:
     build:
-      context: .
-      dockerfile: catalogue-service/Dockerfile
-    image: catalogue-service:1.0
+      context: ./catalogue-service
+    image: catalogue-service:1.1
     container_name: catalogue-service
     restart: unless-stopped
     ports:
@@ -138,8 +135,7 @@ services:
 
   commande-service:
     build:
-      context: .
-      dockerfile: commande-service/Dockerfile
+      context: ./commande-service
     image: commande-service:1.0
     container_name: commande-service
     restart: unless-stopped
@@ -167,8 +163,7 @@ services:
 
   paiement-service:
     build:
-      context: .
-      dockerfile: paiement-service/Dockerfile
+      context: ./paiement-service
     image: paiement-service:1.0
     container_name: paiement-service
     restart: unless-stopped
@@ -196,8 +191,7 @@ services:
 
   gateway-service:
     build:
-      context: .
-      dockerfile: gateway-service/Dockerfile
+      context: ./gateway-service
     image: gateway-service:1.0
     container_name: gateway-service
     restart: unless-stopped
